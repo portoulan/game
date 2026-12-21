@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Где это в Российской империи?</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font:16px/1.4 "PT Serif",Georgia,serif;background:#1f3a34;color:#f5f3ea}
+header{padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+button{font:inherit;padding:6px 14px;border:1px solid #c9b36b;background:none;color:inherit;cursor:pointer}
+button.on{background:#c9b36b;color:#1f3a34}
+button:disabled{opacity:.4;cursor:default}
+#q{font-size:1.4em;font-weight:bold;flex:1 1 280px}
+#msg{min-height:1.4em;width:100%}
+#map{flex:1}
+</style>
+</head>
+<body>
+<header>
+  <button id="bRegions" disabled>Области и губернии</button>
+  <button id="bCities" disabled>Города</button>
+  <div id="q">Выберите игру</div>
+  <span id="score"></span>
+  <button id="skip" disabled>Показать ответ</button>
+  <div id="msg" aria-live="polite">Загружаю карту…</div>
+</header>
+<div id="map"></div>
+<script>
+const $ = id => document.getElementById(id);
+const RADIUS = 50000; // метры
+const map = L.map('map', {worldCopyJump:false}).setView([56, 70], 3);
+const attr = '&copy; участники OpenStreetMap';
+const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:attr}).addTo(map);
+const blank = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}.png', {attribution:attr+', &copy; CARTO'});
+L.control.layers({'OpenStreetMap':osm, 'Без подписей':blank}).addTo(map);
+
+// названия, которые в data.geojson записаны иначе
+const RENAME = {'Vaasa':'Вазаская губерния','Abo-Björneborg':'Або-Бьёрнеборгская губерния','Häme':'Тавастгусская губерния',
+ 'Uusimaa':'Нюландская губерния','Mikkeli':'Санкт-Михельская губерния','Kuopio':'Куопиоская губерния','Vyborg':'Выборгская губерния',
+ 'Oulu':'Улеаборгская губерния','Bukhara':'Бухарский эмират','Khiva':'Хивинское ханство','Tuva':'Урянхайский край',
+ 'Санкт-Петербург':'Санкт-Петербургская губерния','Войска_Донского':'Область Войска Донского'};
+const OBLAST = 'Приморская Тургайская Терская Ферганская Карсская Амурская Акмолинская Забайкальская Уральская Кубанская Закаспийская Семипалатинская Семиреченская Самаркандская Дагестанская Якутская Сырдарьинская'.split(' ');
+// части Кутаисской губернии, дублирующие её контур
+const SKIP = ['Kutaisi governorate excl. Sukhumi district','Sukhumi district of Kutaisi governorate'];
+const fullName = n => RENAME[n] || n + (OBLAST.includes(n) ? ' область' : ' губерния');
+
+const base = {color:'#6b4f2a', weight:1, fillColor:'#c9b36b', fillOpacity:.15};
+const green = {fillColor:'#1e8e3e', fillOpacity:.6};
+const marks = L.layerGroup().addTo(map);
+let regions, cities = [], mode, queue = [], target, tries, right, total, locked;
+
+function start(m) {
+  mode = m; right = total = 0; locked = false;
+  marks.clearLayers();
+  regions.eachLayer(l => l.setStyle(base));
+  if (m === 'regions') regions.addTo(map); else regions.remove();
+  queue = m === 'regions' ? regions.getLayers() : [...cities];
+  for (let i = queue.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [queue[i], queue[j]] = [queue[j], queue[i]];
+  }
+  $('bRegions').classList.toggle('on', m === 'regions');
+  $('bCities').classList.toggle('on', m === 'cities');
+  $('msg').textContent = m === 'regions' ? 'Кликните по нужному региону.' : 'Кликните не дальше 50 км от города.';
+  next();
+}
+
+function next() {
+  target = queue.pop(); tries = 0; locked = false;
+  $('skip').disabled = !target;
+  $('score').textContent = `Угадано ${right} из ${total}, осталось ${queue.length + (target ? 1 : 0)}`;
+  $('q').textContent = target ? `Где ${target.title}?` : 'Игра окончена';
+}
+
+// ok: угадано; иначе показываем правильный ответ
+function finish(ok) {
+  locked = true; total++; if (ok) right++;
+  const color = ok ? '#1e8e3e' : '#d97a00';
+  if (mode === 'regions') {
+    target.setStyle(ok ? green : {fillColor:color, fillOpacity:.7});
+    if (!ok) map.fitBounds(target.getBounds(), {maxZoom:5});
+  } else {
+    L.circle(target.ll, {radius:RADIUS, color}).addTo(marks).bindTooltip(`${target.title} (${target.now})`);
+    if (!ok) map.setView(target.ll, 6);
+  }
+  $('msg').textContent = (ok ? 'Верно! ' : 'Вот где это: ') + target.title + (mode === 'cities' ? `, ныне ${target.now}.` : '.');
+  $('skip').disabled = true;
+  const m = mode, t = target;
+  setTimeout(() => { if (mode === m && target === t) next(); }, ok ? 1200 : 2500);
+}
+
+function onRegion(layer) {
+  if (locked || !target || mode !== 'regions' || layer.done) return;
+  if (layer === target) { layer.done = true; return finish(true); }
+  tries++;
+  $('msg').textContent = `Это ${layer.title}. Попробуйте ещё раз.`;
+  layer.setStyle({fillColor:'#c62828', fillOpacity:.6});
+  setTimeout(() => layer.setStyle(layer.done ? green : base), 700);
+}
+
+map.on('click', e => {
+  if (mode !== 'cities' || locked || !target) return;
+  const d = map.distance(e.latlng, target.ll);
+  if (d <= RADIUS) return finish(true);
+  tries++;
+  $('msg').textContent = `Мимо: примерно ${Math.round(d / 1000)} км. Попробуйте ещё раз.`;
+});
+
+$('skip').onclick = () => { if (target && !locked) finish(false); };
+$('bRegions').onclick = () => { regions.eachLayer(l => l.done = false); start('regions'); };
+$('bCities').onclick = () => start('cities');
+
+Promise.all(['data.geojson', 'cities.csv'].map(f => fetch(f).then(r => {
+  if (!r.ok) throw new Error(f);
+  return r.text();
+}))).then(([geo, csv]) => {
+  const data = JSON.parse(geo.replace(/^\uFEFF/, ''));
+  regions = L.geoJSON(data, {
+    style: base,
+    filter: f => !SKIP.includes(f.properties.prov_ENG),
+    // Чукотка за 180-м меридианом: не разрываем карту
+    coordsToLatLng: c => L.latLng(c[1], c[0] < -30 ? c[0] + 360 : c[0]),
+    onEachFeature: (f, l) => { l.title = fullName(f.properties.prov_ENG); l.on('click', () => onRegion(l)); }
+  });
+  cities = csv.replace(/^\uFEFF/, '').trim().split(/\r?\n/).slice(1).map(s => {
+    const [, now, old, lat, lon] = s.split(';');
+    return {title:old, now, ll:L.latLng(+lat, +lon)};
+  });
+  $('bRegions').disabled = $('bCities').disabled = false;
+  $('msg').textContent = '';
+}).catch(e => $('msg').textContent = `Не удалось загрузить данные (${e.message}). Откройте страницу через GitHub Pages или локальный сервер.`);
+</script>
+</body>
+</html>
