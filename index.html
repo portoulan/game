@@ -16,6 +16,11 @@ button:disabled{opacity:.4;cursor:default}
 #q{font-size:1.4em;font-weight:bold;flex:1 1 280px}
 #msg{min-height:1.4em;width:100%}
 #map{flex:1}
+.leaflet-interactive:focus{outline:none}
+#rating{display:none;width:100%;max-height:40vh;overflow:auto;margin:0}
+#rating.open{display:block}
+dialog{font:inherit;max-width:320px;width:90%;background:#f5f3ea;color:#1f3a34;border:2px solid #c9b36b}
+dialog input,dialog select{font:inherit;width:100%;box-sizing:border-box;margin:4px 0 12px}
 </style>
 </head>
 <body>
@@ -24,13 +29,27 @@ button:disabled{opacity:.4;cursor:default}
   <button id="bCities" disabled>Города</button>
   <div id="q">Выберите игру</div>
   <span id="score"></span>
-  <button id="skip" disabled>Показать ответ</button>
+  <button id="skip" disabled>Подсказка</button>
+  <button id="end" disabled>Завершить игру</button>
+  <button id="bRating" aria-expanded="false">Рейтинг ▾</button>
   <div id="msg" aria-live="polite">Загружаю карту…</div>
+  <ol id="rating"></ol>
 </header>
 <div id="map"></div>
+<dialog id="dlg">
+  <form method="dialog" id="form">
+    <p id="result"></p>
+    <label>Введите ваше имя<input id="nick" maxlength="30" required></label>
+    <label>Вы из какой губернии?<select id="home" required><option value="">— выберите —</option></select></label>
+    <button id="save" value="save">В рейтинг</button>
+    <button value="no" formnovalidate>Не сохранять</button>
+  </form>
+</dialog>
 <script>
 const $ = id => document.getElementById(id);
 const RADIUS = 50000; // метры
+// адрес веб-приложения Google Apps Script (см. README); пусто — рейтинг только на этом устройстве
+const RATING_URL = 'https://script.google.com/macros/s/AKfycby8XZRrLiJPBzDPDFYMbVF8utmQQS5jHIRRKHHruHlNcn6X--ZWUQ2EkPr2CISx7HlmTQ/exec';
 const map = L.map('map', {worldCopyJump:false}).setView([56, 70], 3);
 const attr = '&copy; участники OpenStreetMap';
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:attr}).addTo(map);
@@ -50,13 +69,14 @@ const fullName = n => RENAME[n] || n + (OBLAST.includes(n) ? ' область' :
 const base = {color:'#6b4f2a', weight:1, fillColor:'#c9b36b', fillOpacity:.15};
 const green = {fillColor:'#1e8e3e', fillOpacity:.6};
 const marks = L.layerGroup().addTo(map);
-let regions, cities = [], mode, queue = [], target, tries, right, total, locked;
+let regions, cities = [], mode, queue = [], target, right, total, score, locked;
 
 function start(m) {
-  mode = m; right = total = 0; locked = false;
+  mode = m; right = total = score = 0; locked = false;
+  $('end').disabled = false;
   marks.clearLayers();
   regions.eachLayer(l => l.setStyle(base));
-  if (m === 'regions') regions.addTo(map); else regions.remove();
+  regions.addTo(map);
   queue = m === 'regions' ? regions.getLayers() : [...cities];
   for (let i = queue.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -69,15 +89,33 @@ function start(m) {
 }
 
 function next() {
-  target = queue.pop(); tries = 0; locked = false;
-  $('skip').disabled = !target;
-  $('score').textContent = `Угадано ${right} из ${total}, осталось ${queue.length + (target ? 1 : 0)}`;
-  $('q').textContent = target ? `Где ${target.title}?` : 'Игра окончена';
+  target = queue.pop(); locked = false;
+  if (!target) return gameOver();
+  $('skip').disabled = false;
+  showScore();
+  $('q').textContent = `Где ${target.title}?`;
+}
+
+const plural = n => n % 10 === 1 && n % 100 !== 11 ? 'очко' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'очка' : 'очков';
+function showScore() {
+  $('score').textContent = `${score} ${plural(score)} · угадано ${right} из ${total} · осталось ${queue.length + (locked || !target ? 0 : 1)}`;
+}
+function penalty() { score = Math.max(0, score - 1); showScore(); }
+
+function gameOver() {
+  target = null; locked = true;
+  $('skip').disabled = $('end').disabled = true;
+  showScore();
+  $('q').textContent = 'Игра окончена';
+  $('result').textContent = `Вы набрали ${score} ${plural(score)}.`;
+  $('dlg').returnValue = '';
+  $('dlg').showModal();
 }
 
 // ok: угадано; иначе показываем правильный ответ
 function finish(ok) {
-  locked = true; total++; if (ok) right++;
+  locked = true; total++; if (ok) { right++; score += 3; }
+  showScore();
   const color = ok ? '#1e8e3e' : '#d97a00';
   if (mode === 'regions') {
     target.setStyle(ok ? green : {fillColor:color, fillOpacity:.7});
@@ -95,7 +133,7 @@ function finish(ok) {
 function onRegion(layer) {
   if (locked || !target || mode !== 'regions' || layer.done) return;
   if (layer === target) { layer.done = true; return finish(true); }
-  tries++;
+  penalty();
   $('msg').textContent = `Это ${layer.title}. Попробуйте ещё раз.`;
   layer.setStyle({fillColor:'#c62828', fillOpacity:.6});
   setTimeout(() => layer.setStyle(layer.done ? green : base), 700);
@@ -105,13 +143,57 @@ map.on('click', e => {
   if (mode !== 'cities' || locked || !target) return;
   const d = map.distance(e.latlng, target.ll);
   if (d <= RADIUS) return finish(true);
-  tries++;
+  penalty();
   $('msg').textContent = `Мимо: примерно ${Math.round(d / 1000)} км. Попробуйте ещё раз.`;
 });
 
 $('skip').onclick = () => { if (target && !locked) finish(false); };
 $('bRegions').onclick = () => { regions.eachLayer(l => l.done = false); start('regions'); };
 $('bCities').onclick = () => start('cities');
+
+$('end').onclick = gameOver;
+
+// «Вологодская губерния» → «Вологодской губернии»
+const genitive = t => t.replace(/ая(?= )/, 'ой').replace('губерния', 'губернии')
+  .replace('область', 'области').replace('Область', 'Области')
+  .replace('Бухарский эмират', 'Бухарского эмирата').replace('Хивинское ханство', 'Хивинского ханства')
+  .replace('Урянхайский край', 'Урянхайского края');
+const KEY = 'ri-rating';
+const local = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+
+async function showRating() {
+  const box = $('rating');
+  box.textContent = 'Загружаю…';
+  try {
+    const list = RATING_URL ? await (await fetch(RATING_URL)).json() : local();
+    list.sort((a, b) => b.score - a.score);
+    box.textContent = list.length ? '' : 'Пока никого нет.';
+    for (const r of list.slice(0, 100)) {
+      const li = document.createElement('li');
+      li.textContent = `${r.name} из ${r.home} .... ${r.score} ${plural(+r.score)}`;
+      box.append(li);
+    }
+  } catch { box.textContent = 'Не удалось загрузить рейтинг.'; }
+}
+function openRating(open) {
+  $('rating').classList.toggle('open', open);
+  $('bRating').setAttribute('aria-expanded', open);
+  map.invalidateSize();
+  if (open) showRating();
+}
+$('bRating').onclick = () => openRating(!$('rating').classList.contains('open'));
+
+$('dlg').onclose = async () => {
+  if ($('dlg').returnValue !== 'save') return;
+  const entry = {name:$('nick').value.trim() || 'Аноним', home:$('home').value, score};
+  try {
+    if (RATING_URL) {
+      const r = await fetch(RATING_URL, {method:'POST', body:JSON.stringify(entry)});
+      if (!r.ok) throw new Error();
+    } else localStorage.setItem(KEY, JSON.stringify([...local(), entry]));
+    openRating(true);
+  } catch { $('msg').textContent = 'Не удалось сохранить результат.'; }
+};
 
 Promise.all(['data.geojson', 'cities.csv'].map(f => fetch(f).then(r => {
   if (!r.ok) throw new Error(f);
@@ -129,6 +211,10 @@ Promise.all(['data.geojson', 'cities.csv'].map(f => fetch(f).then(r => {
     const [, now, old, lat, lon] = s.split(';');
     return {title:old, now, ll:L.latLng(+lat, +lon)};
   });
+  regions.addTo(map);
+  regions.getLayers().map(l => l.title).sort((a, b) => a.localeCompare(b, 'ru'))
+    .forEach(t => $('home').add(new Option(t, genitive(t))));
+  $('home').add(new Option('Другое место', 'дальних краёв'));
   $('bRegions').disabled = $('bCities').disabled = false;
   $('msg').textContent = '';
 }).catch(e => $('msg').textContent = `Не удалось загрузить данные (${e.message}). Откройте страницу через GitHub Pages или локальный сервер.`);
