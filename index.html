@@ -17,6 +17,12 @@ button:disabled{opacity:.4;cursor:default}
 #msg{min-height:1.4em;width:100%}
 #map{flex:1}
 .leaflet-interactive:focus{outline:none}
+.search{background:#f5f3ea;color:#1f3a34;padding:6px;border:1px solid #c9b36b;width:min(280px,70vw)}
+.search form{display:flex;gap:4px}
+.search input{font:inherit;flex:1;min-width:0}
+.search li{cursor:pointer;text-align:left}
+.search ul{list-style:none;margin:4px 0 0;padding:0;max-height:30vh;overflow:auto}
+.search li button{border:0;text-align:left;width:100%;padding:4px 0;font-size:.85em}
 #rating{display:none;width:100%;max-height:40vh;overflow:auto;margin:0}
 #rating.open{display:block}
 dialog{font:inherit;max-width:320px;width:90%;background:#f5f3ea;color:#1f3a34;border:2px solid #c9b36b}
@@ -41,6 +47,7 @@ dialog input,dialog select{font:inherit;width:100%;box-sizing:border-box;margin:
     <p id="result"></p>
     <label>Введите ваше имя<input id="nick" maxlength="30" required></label>
     <label>Вы из какой губернии?<select id="home" required><option value="">— выберите —</option></select></label>
+    <label id="otherBox" hidden>Напишите, откуда вы (из…)<input id="other" maxlength="60" placeholder="например: Парижа" disabled required></label>
     <button id="save" value="save">В рейтинг</button>
     <button value="no" formnovalidate>Не сохранять</button>
   </form>
@@ -49,7 +56,7 @@ dialog input,dialog select{font:inherit;width:100%;box-sizing:border-box;margin:
 const $ = id => document.getElementById(id);
 const RADIUS = 50000; // метры
 // адрес веб-приложения Google Apps Script (см. README); пусто — рейтинг только на этом устройстве
-const RATING_URL = 'https://script.google.com/macros/s/AKfycby8XZRrLiJPBzDPDFYMbVF8utmQQS5jHIRRKHHruHlNcn6X--ZWUQ2EkPr2CISx7HlmTQ/exec';
+const RATING_URL = '';
 const map = L.map('map', {worldCopyJump:false}).setView([56, 70], 3);
 const attr = '&copy; участники OpenStreetMap';
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:attr}).addTo(map);
@@ -90,6 +97,7 @@ function start(m) {
 
 function next() {
   target = queue.pop(); locked = false;
+  found.clearLayers();
   if (!target) return gameOver();
   $('skip').disabled = false;
   showScore();
@@ -152,6 +160,52 @@ $('bRegions').onclick = () => { regions.eachLayer(l => l.done = false); start('r
 $('bCities').onclick = () => start('cities');
 
 $('end').onclick = gameOver;
+$('home').onchange = () => {
+  const other = $('home').value === 'other';
+  $('otherBox').hidden = $('other').disabled = !other;
+  if (other) $('other').focus();
+};
+
+// поиск по современным названиям (Nominatim, OpenStreetMap): только по кнопке или Enter
+const found = L.layerGroup().addTo(map);
+const search = L.control({position:'topleft'});
+search.onAdd = () => {
+  const box = L.DomUtil.create('div', 'search');
+  box.innerHTML = '<form><input type="search" placeholder="Современное название" aria-label="Поиск места"><button>Найти</button></form><ul aria-live="polite"></ul>';
+  L.DomEvent.disableClickPropagation(box);
+  L.DomEvent.disableScrollPropagation(box);
+  const form = box.querySelector('form'), list = box.querySelector('ul');
+  let last = 0;
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const q = form.querySelector('input').value.trim();
+    if (!q || Date.now() - last < 1000) return; // правило сервиса: не чаще раза в секунду
+    last = Date.now();
+    list.textContent = 'Ищу…';
+    try {
+      const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=ru&q=' + encodeURIComponent(q));
+      if (!r.ok) throw new Error();
+      const places = await r.json();
+      list.textContent = places.length ? '' : 'Ничего не найдено.';
+      for (const p of places) {
+        const li = document.createElement('li'), b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = p.display_name;
+        b.onclick = () => {
+          const ll = L.latLng(+p.lat, +p.lon < -30 ? +p.lon + 360 : +p.lon);
+          found.clearLayers();
+          L.circleMarker(ll, {radius:8, color:'#1565c0', interactive:false}).addTo(found);
+          map.setView(ll, 8);
+          list.textContent = '';
+        };
+        li.append(b);
+        list.append(li);
+      }
+    } catch { list.textContent = 'Поиск сейчас недоступен.'; }
+  };
+  return box;
+};
+search.addTo(map);
 
 // «Вологодская губерния» → «Вологодской губернии»
 const genitive = t => t.replace(/ая(?= )/, 'ой').replace('губерния', 'губернии')
@@ -185,7 +239,7 @@ $('bRating').onclick = () => openRating(!$('rating').classList.contains('open'))
 
 $('dlg').onclose = async () => {
   if ($('dlg').returnValue !== 'save') return;
-  const entry = {name:$('nick').value.trim() || 'Аноним', home:$('home').value, score};
+  const entry = {name:$('nick').value.trim() || 'Аноним', home:$('home').value === 'other' ? $('other').value.trim().replace(/^из\s+/i, '') || 'дальних краёв' : $('home').value, score};
   try {
     if (RATING_URL) {
       const r = await fetch(RATING_URL, {method:'POST', body:JSON.stringify(entry)});
@@ -214,7 +268,7 @@ Promise.all(['data.geojson', 'cities.csv'].map(f => fetch(f).then(r => {
   regions.addTo(map);
   regions.getLayers().map(l => l.title).sort((a, b) => a.localeCompare(b, 'ru'))
     .forEach(t => $('home').add(new Option(t, genitive(t))));
-  $('home').add(new Option('Другое место', 'дальних краёв'));
+  $('home').add(new Option('Другое место', 'other'));
   $('bRegions').disabled = $('bCities').disabled = false;
   $('msg').textContent = '';
 }).catch(e => $('msg').textContent = `Не удалось загрузить данные (${e.message}). Откройте страницу через GitHub Pages или локальный сервер.`);
