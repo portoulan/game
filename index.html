@@ -17,7 +17,9 @@ button:disabled{opacity:.4;cursor:default}
 #msg{min-height:1.4em;width:100%}
 #map{flex:1}
 .leaflet-interactive:focus{outline:none}
-.search{background:#f5f3ea;color:#1f3a34;padding:6px;border:1px solid #c9b36b;width:min(280px,70vw)}
+.flags{display:flex;gap:6px}
+.flags svg{width:36px;height:24px;display:block;border:1px solid #555}
+.search{background:#f5f3ea;color:#1f3a34;padding:6px;border:1px solid #c9b36b;width:min(280px,65vw);display:flex;flex-direction:column-reverse}
 .search form{display:flex;gap:4px}
 .search input{font:inherit;flex:1;min-width:0}
 .search li{cursor:pointer;text-align:left}
@@ -76,7 +78,7 @@ const fullName = n => RENAME[n] || n + (OBLAST.includes(n) ? ' область' :
 const base = {color:'#6b4f2a', weight:1, fillColor:'#c9b36b', fillOpacity:.15};
 const green = {fillColor:'#1e8e3e', fillOpacity:.6};
 const marks = L.layerGroup().addTo(map);
-let regions, cities = [], mode, queue = [], target, right, total, score, locked;
+let regions, cities = [], mode, queue = [], target, right, total, score, mistakes, locked;
 
 function start(m) {
   mode = m; right = total = score = 0; locked = false;
@@ -96,7 +98,7 @@ function start(m) {
 }
 
 function next() {
-  target = queue.pop(); locked = false;
+  target = queue.pop(); locked = false; mistakes = 0;
   found.clearLayers();
   if (!target) return gameOver();
   $('skip').disabled = false;
@@ -108,7 +110,6 @@ const plural = n => n % 10 === 1 && n % 100 !== 11 ? 'очко' : n % 10 >= 2 &&
 function showScore() {
   $('score').textContent = `${score} ${plural(score)} · угадано ${right} из ${total} · осталось ${queue.length + (locked || !target ? 0 : 1)}`;
 }
-function penalty() { score = Math.max(0, score - 1); showScore(); }
 
 function gameOver() {
   target = null; locked = true;
@@ -122,7 +123,10 @@ function gameOver() {
 
 // ok: угадано; иначе показываем правильный ответ
 function finish(ok) {
-  locked = true; total++; if (ok) { right++; score += 3; }
+  locked = true; total++;
+  const points = ok ? Math.max(0, 3 - mistakes) : 0;
+  if (ok) right++;
+  score += points;
   showScore();
   const color = ok ? '#1e8e3e' : '#d97a00';
   if (mode === 'regions') {
@@ -132,7 +136,7 @@ function finish(ok) {
     L.circle(target.ll, {radius:RADIUS, color}).addTo(marks).bindTooltip(`${target.title} (${target.now})`);
     if (!ok) map.setView(target.ll, 6);
   }
-  $('msg').textContent = (ok ? 'Верно! ' : 'Вот где это: ') + target.title + (mode === 'cities' ? `, ныне ${target.now}.` : '.');
+  $('msg').textContent = (ok ? `Верно, +${points}! ` : 'Вот где это: ') + target.title + (mode === 'cities' ? `, ныне ${target.now}.` : '.');
   $('skip').disabled = true;
   const m = mode, t = target;
   setTimeout(() => { if (mode === m && target === t) next(); }, ok ? 1200 : 2500);
@@ -141,7 +145,7 @@ function finish(ok) {
 function onRegion(layer) {
   if (locked || !target || mode !== 'regions' || layer.done) return;
   if (layer === target) { layer.done = true; return finish(true); }
-  penalty();
+  mistakes++;
   $('msg').textContent = `Это ${layer.title}. Попробуйте ещё раз.`;
   layer.setStyle({fillColor:'#c62828', fillOpacity:.6});
   setTimeout(() => layer.setStyle(layer.done ? green : base), 700);
@@ -151,7 +155,7 @@ map.on('click', e => {
   if (mode !== 'cities' || locked || !target) return;
   const d = map.distance(e.latlng, target.ll);
   if (d <= RADIUS) return finish(true);
-  penalty();
+  mistakes++;
   $('msg').textContent = `Мимо: примерно ${Math.round(d / 1000)} км. Попробуйте ещё раз.`;
 });
 
@@ -168,10 +172,10 @@ $('home').onchange = () => {
 
 // поиск по современным названиям (Nominatim, OpenStreetMap): только по кнопке или Enter
 const found = L.layerGroup().addTo(map);
-const search = L.control({position:'topleft'});
+const search = L.control({position:'bottomleft'});
 search.onAdd = () => {
   const box = L.DomUtil.create('div', 'search');
-  box.innerHTML = '<form><input type="search" placeholder="Современное название" aria-label="Поиск места"><button>Найти</button></form><ul aria-live="polite"></ul>';
+  box.innerHTML = '<form><input type="search" aria-label="Поиск места"><button>Найти</button></form><ul aria-live="polite"></ul>';
   L.DomEvent.disableClickPropagation(box);
   L.DomEvent.disableScrollPropagation(box);
   const form = box.querySelector('form'), list = box.querySelector('ul');
@@ -181,6 +185,7 @@ search.onAdd = () => {
     const q = form.querySelector('input').value.trim();
     if (!q || Date.now() - last < 1000) return; // правило сервиса: не чаще раза в секунду
     last = Date.now();
+    form.reset();
     list.textContent = 'Ищу…';
     try {
       const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=ru&q=' + encodeURIComponent(q));
@@ -206,6 +211,17 @@ search.onAdd = () => {
   return box;
 };
 search.addTo(map);
+
+const flag = (name, colors) => `<svg viewBox="0 0 3 3" preserveAspectRatio="none" role="img" aria-label="${name}"><title>${name}</title>` +
+  colors.map((c, i) => `<rect y="${i}" width="3" height="1" fill="${c}"/>`).join('') + '</svg>';
+const flags = L.control({position:'bottomright'});
+flags.onAdd = () => {
+  const box = L.DomUtil.create('div', 'flags');
+  box.innerHTML = flag('Флаг России', ['#fff', '#0039a6', '#d52b1e']) + flag('Флаг Российской империи', ['#000', '#ffd500', '#fff']);
+  L.DomEvent.disableClickPropagation(box);
+  return box;
+};
+flags.addTo(map);
 
 // «Вологодская губерния» → «Вологодской губернии»
 const genitive = t => t.replace(/ая(?= )/, 'ой').replace('губерния', 'губернии')
