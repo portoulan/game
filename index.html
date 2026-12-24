@@ -63,7 +63,7 @@ dialog input,dialog select{font:inherit;width:100%;box-sizing:border-box;margin:
 const $ = id => document.getElementById(id);
 const RADIUS = 50000; // метры
 // адрес веб-приложения Google Apps Script (см. README); пусто — рейтинг только на этом устройстве
-const RATING_URL = '';
+const RATING_URL = 'https://script.google.com/macros/s/AKfycby8XZRrLiJPBzDPDFYMbVF8utmQQS5jHIRRKHHruHlNcn6X--ZWUQ2EkPr2CISx7HlmTQ/exec';
 const map = L.map('map', {worldCopyJump:false}).setView([56, 70], 3);
 const attr = '&copy; участники OpenStreetMap';
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:attr}).addTo(map);
