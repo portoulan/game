@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Где это в Российской империи?</title>
+<title>Российская Империя</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -19,13 +19,14 @@ button:disabled{opacity:.4;cursor:default}
 .leaflet-interactive:focus{outline:none}
 .flags{display:flex;gap:6px}
 .flags svg{width:36px;height:24px;display:block;border:1px solid #555}
-.search{background:#f5f3ea;color:#1f3a34;padding:6px;border:1px solid #c9b36b;width:min(280px,65vw);display:flex;flex-direction:column-reverse}
+.search{background:#f5f3ea;color:#1f3a34;font-size:13px;padding:3px;border:1px solid #c9b36b;width:min(200px,55vw);display:flex;flex-direction:column-reverse}
+.search button{padding:2px 8px}
 .search form{display:flex;gap:4px}
 .search input{font:inherit;flex:1;min-width:0}
 .search li{cursor:pointer;text-align:left}
 .search ul{list-style:none;margin:4px 0 0;padding:0;max-height:30vh;overflow:auto}
 .search li button{border:0;text-align:left;width:100%;padding:4px 0;font-size:.85em}
-#rating{display:none;width:100%;max-height:40vh;overflow:auto;margin:0}
+#rating{display:none;width:100%;max-height:40vh;overflow:auto}
 #rating.open{display:block}
 dialog{font:inherit;max-width:320px;width:90%;background:#f5f3ea;color:#1f3a34;border:2px solid #c9b36b}
 dialog input,dialog select{font:inherit;width:100%;box-sizing:border-box;margin:4px 0 12px}
@@ -41,7 +42,11 @@ dialog input,dialog select{font:inherit;width:100%;box-sizing:border-box;margin:
   <button id="end" disabled>Завершить игру</button>
   <button id="bRating" aria-expanded="false">Рейтинг ▾</button>
   <div id="msg" aria-live="polite">Загружаю карту…</div>
-  <ol id="rating"></ol>
+  <div id="rating">
+    <button id="tabRegions">Области и губернии</button>
+    <button id="tabCities">Города</button>
+    <ol id="list"></ol>
+  </div>
 </header>
 <div id="map"></div>
 <dialog id="dlg">
@@ -231,14 +236,18 @@ const genitive = t => t.replace(/ая(?= )/, 'ой').replace('губерния',
 const KEY = 'ri-rating';
 const local = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
 
+let tab = 'regions';
 async function showRating() {
-  const box = $('rating');
+  const box = $('list'), shown = tab;
+  $('tabRegions').classList.toggle('on', shown === 'regions');
+  $('tabCities').classList.toggle('on', shown === 'cities');
   box.textContent = 'Загружаю…';
   try {
     const list = RATING_URL ? await (await fetch(RATING_URL)).json() : local();
-    list.sort((a, b) => b.score - a.score);
-    box.textContent = list.length ? '' : 'Пока никого нет.';
-    for (const r of list.slice(0, 100)) {
+    if (shown !== tab) return; // пока грузили, открыли другую вкладку
+    const rows = list.filter(r => r.mode === shown).sort((a, b) => b.score - a.score);
+    box.textContent = rows.length ? '' : 'Пока никого нет.';
+    for (const r of rows.slice(0, 100)) {
       const li = document.createElement('li');
       li.textContent = `${r.name} из ${r.home} .... ${r.score} ${plural(+r.score)}`;
       box.append(li);
@@ -251,16 +260,19 @@ function openRating(open) {
   map.invalidateSize();
   if (open) showRating();
 }
+$('tabRegions').onclick = () => { tab = 'regions'; showRating(); };
+$('tabCities').onclick = () => { tab = 'cities'; showRating(); };
 $('bRating').onclick = () => openRating(!$('rating').classList.contains('open'));
 
 $('dlg').onclose = async () => {
   if ($('dlg').returnValue !== 'save') return;
-  const entry = {name:$('nick').value.trim() || 'Аноним', home:$('home').value === 'other' ? $('other').value.trim().replace(/^из\s+/i, '') || 'дальних краёв' : $('home').value, score};
+  const entry = {mode, name:$('nick').value.trim() || 'Аноним', home:$('home').value === 'other' ? $('other').value.trim().replace(/^из\s+/i, '') || 'дальних краёв' : $('home').value, score};
   try {
     if (RATING_URL) {
       const r = await fetch(RATING_URL, {method:'POST', body:JSON.stringify(entry)});
       if (!r.ok) throw new Error();
     } else localStorage.setItem(KEY, JSON.stringify([...local(), entry]));
+    tab = entry.mode;
     openRating(true);
   } catch { $('msg').textContent = 'Не удалось сохранить результат.'; }
 };
