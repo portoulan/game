@@ -65,6 +65,14 @@ const RADIUS = 50000; // метры
 // адрес веб-приложения Google Apps Script (см. README); пусто — рейтинг только на этом устройстве
 const RATING_URL = 'https://script.google.com/macros/s/AKfycby8XZRrLiJPBzDPDFYMbVF8utmQQS5jHIRRKHHruHlNcn6X--ZWUQ2EkPr2CISx7HlmTQ/exec';
 const map = L.map('map', {worldCopyJump:false}).setView([56, 70], 3);
+map.attributionControl.setPrefix(
+  '<svg width="18" height="12" viewBox="0 0 3 3" preserveAspectRatio="none" ' +
+  'style="vertical-align:-1px;border:1px solid #999" role="img" aria-label="Флаг России">' +
+  '<rect width="3" height="1" fill="#fff"/>' +
+  '<rect y="1" width="3" height="1" fill="#0039a6"/>' +
+  '<rect y="2" width="3" height="1" fill="#d52b1e"/></svg> ' +
+  'Egor D. <a href="https://t.me/portoulan" target="_blank" rel="noopener">t.me/portoulan</a>'
+);  
 const attr = '&copy; участники OpenStreetMap';
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:attr}).addTo(map);
 const blank = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}.png', {attribution:attr+', &copy; CARTO'});
