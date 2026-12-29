@@ -30,6 +30,7 @@ button:disabled{opacity:.4;cursor:default}
 #rating.open{display:block}
 dialog{font:inherit;max-width:320px;width:90%;background:#f5f3ea;color:#1f3a34;border:2px solid #c9b36b}
 dialog input,dialog select{font:inherit;width:100%;box-sizing:border-box;margin:4px 0 12px}
+.leaflet-container .leaflet-control-attribution{font-size:8px}
 </style>
 </head>
 <body>
@@ -66,7 +67,7 @@ const RADIUS = 50000; // метры
 const RATING_URL = 'https://script.google.com/macros/s/AKfycby8XZRrLiJPBzDPDFYMbVF8utmQQS5jHIRRKHHruHlNcn6X--ZWUQ2EkPr2CISx7HlmTQ/exec';
 const map = L.map('map', {worldCopyJump:false}).setView([56, 70], 3);
 map.attributionControl.setPrefix(
-  '<svg width="18" height="12" viewBox="0 0 3 3" preserveAspectRatio="none" ' +
+  '<svg width="12" height="8" viewBox="0 0 3 3" preserveAspectRatio="none" ' +
   'style="vertical-align:-1px;border:1px solid #999" role="img" aria-label="Флаг России">' +
   '<rect width="3" height="1" fill="#fff"/>' +
   '<rect y="1" width="3" height="1" fill="#0039a6"/>' +
