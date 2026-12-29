@@ -17,8 +17,6 @@ button:disabled{opacity:.4;cursor:default}
 #msg{min-height:1.4em;width:100%}
 #map{flex:1}
 .leaflet-interactive:focus{outline:none}
-.flags{display:flex;gap:6px}
-.flags svg{width:36px;height:24px;display:block;border:1px solid #555}
 .search{background:#f5f3ea;color:#1f3a34;font-size:13px;padding:3px;border:1px solid #c9b36b;width:min(200px,55vw);display:flex;flex-direction:column-reverse}
 .search button{padding:2px 8px}
 .search form{display:flex;gap:4px}
@@ -225,17 +223,6 @@ search.onAdd = () => {
   return box;
 };
 search.addTo(map);
-
-const flag = (name, colors) => `<svg viewBox="0 0 3 3" preserveAspectRatio="none" role="img" aria-label="${name}"><title>${name}</title>` +
-  colors.map((c, i) => `<rect y="${i}" width="3" height="1" fill="${c}"/>`).join('') + '</svg>';
-const flags = L.control({position:'bottomright'});
-flags.onAdd = () => {
-  const box = L.DomUtil.create('div', 'flags');
-  box.innerHTML = flag('Флаг России', ['#fff', '#0039a6', '#d52b1e']) + flag('Флаг Российской империи', ['#000', '#ffd500', '#fff']);
-  L.DomEvent.disableClickPropagation(box);
-  return box;
-};
-flags.addTo(map);
 
 // «Вологодская губерния» → «Вологодской губернии»
 const genitive = t => t.replace(/ая(?= )/, 'ой').replace('губерния', 'губернии')
