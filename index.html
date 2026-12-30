@@ -148,7 +148,7 @@ function finish(ok) {
     L.circle(target.ll, {radius:RADIUS, color}).addTo(marks).bindTooltip(`${target.title} (${target.now})`);
     if (!ok) map.setView(target.ll, 6);
   }
-  $('msg').textContent = (ok ? `Верно, +${points}! ` : ' ') + target.title + (mode === 'cities' ? `, сегодня ${target.now}.` : '.');
+  $('msg').textContent = (ok ? `Верно, +${points}! ` : ' ') + target.title + (mode === 'cities' ? `, сегодня - ${target.now}.` : '.');
   $('skip').disabled = true;
   const m = mode, t = target;
   setTimeout(() => { if (mode === m && target === t) next(); }, ok ? 1200 : 2500);
